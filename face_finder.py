@@ -1,4 +1,5 @@
 import argparse
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -9,6 +10,18 @@ import onnxruntime
 from insightface.app import FaceAnalysis
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+
+_DLL_DIR_HANDLES = []
+
+
+def register_nvidia_dll_dirs():
+    if not hasattr(os, "add_dll_directory"):
+        return
+    nvidia_dir = Path(onnxruntime.__file__).resolve().parent.parent / "nvidia"
+    if not nvidia_dir.is_dir():
+        return
+    for bin_dir in nvidia_dir.glob("*/bin"):
+        _DLL_DIR_HANDLES.append(os.add_dll_directory(str(bin_dir)))
 
 
 def parse_args():
@@ -76,6 +89,7 @@ def main():
         sys.exit(f"Fehler: Referenz {args.reference} existiert nicht.")
 
     if not args.cpu:
+        register_nvidia_dll_dirs()
         try:
             onnxruntime.preload_dlls()
         except AttributeError:
