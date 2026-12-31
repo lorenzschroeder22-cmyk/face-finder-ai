@@ -5,6 +5,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import onnxruntime
 from insightface.app import FaceAnalysis
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
@@ -73,6 +74,13 @@ def main():
         sys.exit(f"Fehler: Quelle {args.source} existiert nicht.")
     if not args.reference.exists():
         sys.exit(f"Fehler: Referenz {args.reference} existiert nicht.")
+
+    if not args.cpu:
+        try:
+            onnxruntime.preload_dlls()
+        except AttributeError:
+            pass
+        print(f"Verfügbare Provider: {onnxruntime.get_available_providers()}")
 
     providers = (["CPUExecutionProvider"] if args.cpu
                  else ["CUDAExecutionProvider", "CPUExecutionProvider"])

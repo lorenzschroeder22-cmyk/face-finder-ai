@@ -17,26 +17,36 @@ InsightFace auf der GPU (CUDA), z. B. auf einer RTX 2070.
 
 - Python 3.9 oder neuer
 - NVIDIA-Grafikkarte mit aktuellem Treiber (RTX 2070 wird unterstützt)
-- CUDA 11.8 oder 12.x und passendes cuDNN (für `onnxruntime-gpu`)
+- **Kein manuelles CUDA-Toolkit nötig:** Die benötigten CUDA-12.8-/cuDNN-9-DLLs
+  werden über die pip-Extras `[cuda,cudnn]` mitinstalliert (siehe unten).
 
 CUDA-Verfügbarkeit prüfen:
 
 ```bash
-python -c "import onnxruntime; print(onnxruntime.get_available_providers())"
+python -c "import onnxruntime; onnxruntime.preload_dlls(); print(onnxruntime.get_available_providers())"
 ```
 
-Dort muss `CUDAExecutionProvider` auftauchen.
+Dort muss `CUDAExecutionProvider` auftauchen. Der endgültige Beweis ist der
+Skriptlauf: Das Skript gibt die Provider beim Start aus – bleiben DLL-Fehler aus
+und läuft die Suche deutlich schneller, arbeitet die GPU.
 
 ## Installation
 
 ```bash
 pip install insightface opencv-python "numpy<2"
-pip install onnxruntime-gpu
+pip install "onnxruntime-gpu[cuda,cudnn]<1.27"
 ```
 
-Wichtig: `onnxruntime-gpu` muss **nach** `insightface` installiert werden, damit
-die GPU-Variante von ONNX Runtime aktiv ist (beide Pakete teilen sich den
-`onnxruntime`-Modulnamen). Alternativ geht auch `pip install -r requirements.txt`.
+Wichtig:
+
+- `onnxruntime-gpu` muss **nach** `insightface` installiert werden, damit die
+  GPU-Variante aktiv ist (beide Pakete teilen sich den `onnxruntime`-Modulnamen).
+- Die Versionsbegrenzung `<1.27` ist Absicht: Ab ONNX Runtime 1.27 werden die
+  GPU-Pakete standardmäßig mit CUDA 13 gebaut, die Versionen 1.21–1.26 mit
+  CUDA 12.8 und cuDNN 9 – letztere unterstützen die RTX 2070 sicher.
+- Die Extras `[cuda,cudnn]` installieren die benötigten DLLs direkt nach;
+  das Skript lädt sie beim Start automatisch nach (`onnxruntime.preload_dlls()`).
+  Alternativ geht auch `pip install -r requirements.txt`.
 
 Beim ersten Start wird das Modell `buffalo_l` automatisch nach `~/.insightface`
 geladen.
@@ -87,10 +97,10 @@ python face_finder.py --source ~/Fotos --reference ~/ref.jpg --target ~/Treffer 
 
 - Läuft die Suche trotz installiertem `onnxruntime-gpu` nur auf der CPU und meldet
   Fehler wie `Failed to load cublas64_*.dll` / `cudart64_*.dll`, passt die
-  installierte CUDA-/cuDNN-Version nicht zur ONNX-Runtime-Version. Die nötigen
-  Versionen stehen in der [offiziellen Requirements-Tabelle](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements).
-  Alternativ eine ältere `onnxruntime-gpu`-Version installieren, die zum
-  vorhandenen CUDA-Toolkit passt.
+  ONNX-Runtime-Version nicht zu den installierten CUDA-DLLs (z. B. meldet
+  `cublas64_13.dll` einen CUDA-13-Build). Lösung: wie oben beschrieben auf
+  `onnxruntime-gpu[cuda,cudnn]<1.27` wechseln. Hintergründe und die volle
+  Versionsmatrix stehen in der [offiziellen Requirements-Tabelle](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements).
 - Warnungen wie ``FutureWarning: `rcond` parameter ...`` oder
   ``FutureWarning: `estimate` is deprecated`` stammen aus `insightface` selbst
   und sind harmlos.
