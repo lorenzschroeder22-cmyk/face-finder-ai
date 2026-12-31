@@ -82,3 +82,15 @@ python face_finder.py --source ~/Fotos --reference ~/ref.jpg --target ~/Treffer 
   Für `buffalo_l` ist ein Startwert um `0.5` üblich.
 - Pro Bild wird das beste Gesicht gewertet; Bilder ohne erkanntes Gesicht werden
   übersprungen.
+
+## Problembehandlung
+
+- Läuft die Suche trotz installiertem `onnxruntime-gpu` nur auf der CPU und meldet
+  Fehler wie `Failed to load cublas64_*.dll` / `cudart64_*.dll`, passt die
+  installierte CUDA-/cuDNN-Version nicht zur ONNX-Runtime-Version. Die nötigen
+  Versionen stehen in der [offiziellen Requirements-Tabelle](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements).
+  Alternativ eine ältere `onnxruntime-gpu`-Version installieren, die zum
+  vorhandenen CUDA-Toolkit passt.
+- Warnungen wie ``FutureWarning: `rcond` parameter ...`` oder
+  ``FutureWarning: `estimate` is deprecated`` stammen aus `insightface` selbst
+  und sind harmlos.
