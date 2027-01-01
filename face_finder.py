@@ -56,10 +56,12 @@ def collect_images(path, recursive):
 
 
 def embed(app, path):
+    image = None
     try:
         data = np.fromfile(str(path), dtype=np.uint8)
-        image = cv2.imdecode(data, cv2.IMREAD_COLOR)
-    except OSError:
+        if data.size > 0:
+            image = cv2.imdecode(data, cv2.IMREAD_COLOR)
+    except (OSError, cv2.error):
         image = None
     if image is None:
         print(f"Warnung: {path} konnte nicht gelesen werden.", file=sys.stderr)
