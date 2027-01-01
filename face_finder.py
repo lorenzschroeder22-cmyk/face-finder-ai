@@ -2,6 +2,7 @@ import argparse
 import os
 import shutil
 import sys
+import time
 from pathlib import Path
 
 import cv2
@@ -10,6 +11,8 @@ import onnxruntime
 from insightface.app import FaceAnalysis
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+
+PROGRESS_INTERVAL_SECONDS = 2.0
 
 _DLL_DIR_HANDLES = []
 
@@ -26,24 +29,24 @@ def register_nvidia_dll_dirs():
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Durchsucht Bildordner nach einem Referenzgesicht und kopiert Treffer in einen Zielordner."
+        description="Search image folders for a reference face and copy matches to a target folder."
     )
     parser.add_argument("--source", type=Path, required=True,
-                        help="Ordner mit den zu durchsuchenden Bildern")
+                        help="Folder containing the images to search")
     parser.add_argument("--target", type=Path, required=True,
-                        help="Ordner, in den Treffer kopiert werden")
+                        help="Folder matches are copied to")
     parser.add_argument("--reference", type=Path, required=True,
-                        help="Referenzbild oder Ordner mit Referenzbildern der gesuchten Person")
+                        help="Reference image or folder with reference images of the person to find")
     parser.add_argument("--threshold", type=float, default=0.5,
-                        help="Ähnlichkeitsschwellenwert zwischen 0 und 1 (Standard: 0.5)")
+                        help="Similarity threshold between 0 and 1 (default: 0.5)")
     parser.add_argument("--model", default="buffalo_l",
-                        help="InsightFace-Modellname (Standard: buffalo_l)")
+                        help="InsightFace model name (default: buffalo_l)")
     parser.add_argument("--cpu", action="store_true",
-                        help="CPU statt CUDA verwenden")
+                        help="Use CPU instead of CUDA")
     parser.add_argument("--no-recursive", action="store_true",
-                        help="Unterordner nicht mit durchsuchen")
+                        help="Do not search subfolders")
     parser.add_argument("--flat", action="store_true",
-                        help="Treffer ohne Unterordner-Struktur kopieren (Achtung: gleiche Dateinamen werden überschrieben)")
+                        help="Copy matches without subfolder structure (warning: identical file names are overwritten)")
     return parser.parse_args()
 
 
@@ -64,7 +67,7 @@ def embed(app, path):
     except (OSError, cv2.error):
         image = None
     if image is None:
-        print(f"Warnung: {path} konnte nicht gelesen werden.", file=sys.stderr)
+        print(f"Warning: Could not read {path}.", file=sys.stderr)
         return []
     return [face.normed_embedding for face in app.get(image)]
 
@@ -74,10 +77,10 @@ def build_reference(app, paths):
     for path in paths:
         face_embeddings = embed(app, path)
         if not face_embeddings:
-            print(f"Warnung: Kein Gesicht in {path} gefunden.", file=sys.stderr)
+            print(f"Warning: No face found in {path}.", file=sys.stderr)
         embeddings.extend(face_embeddings)
     if not embeddings:
-        sys.exit("Fehler: In keinem Referenzbild wurde ein Gesicht gefunden.")
+        sys.exit("Error: No face found in any reference image.")
     reference = np.mean(embeddings, axis=0)
     return reference / np.linalg.norm(reference)
 
@@ -86,9 +89,9 @@ def main():
     args = parse_args()
 
     if not args.source.exists():
-        sys.exit(f"Fehler: Quelle {args.source} existiert nicht.")
+        sys.exit(f"Error: Source {args.source} does not exist.")
     if not args.reference.exists():
-        sys.exit(f"Fehler: Referenz {args.reference} existiert nicht.")
+        sys.exit(f"Error: Reference {args.reference} does not exist.")
 
     if not args.cpu:
         register_nvidia_dll_dirs()
@@ -96,7 +99,7 @@ def main():
             onnxruntime.preload_dlls()
         except AttributeError:
             pass
-        print(f"Verfügbare Provider: {onnxruntime.get_available_providers()}")
+        print(f"Available providers: {onnxruntime.get_available_providers()}")
 
     providers = (["CPUExecutionProvider"] if args.cpu
                  else ["CUDAExecutionProvider", "CPUExecutionProvider"])
@@ -105,33 +108,47 @@ def main():
 
     reference_paths = collect_images(args.reference, recursive=True)
     if not reference_paths:
-        sys.exit("Fehler: Keine Referenzbilder gefunden.")
+        sys.exit("Error: No reference images found.")
     reference = build_reference(app, reference_paths)
-    print(f"Referenz aus {len(reference_paths)} Bild(er)n erstellt.")
+    print(f"Reference created from {len(reference_paths)} image(s).")
 
     images = collect_images(args.source, recursive=not args.no_recursive)
     if not images:
-        sys.exit("Fehler: Keine Bilder in der Quelle gefunden.")
-    print(f"{len(images)} Bilder gefunden. Suche mit Schwellenwert {args.threshold} ...")
+        sys.exit("Error: No images found in source.")
+    total = len(images)
+    print(f"Found {total} images. Searching with threshold {args.threshold} ...")
 
     args.target.mkdir(parents=True, exist_ok=True)
     matches = 0
-    for path in images:
+    started = time.monotonic()
+    last_update = started
+    last_index = 0
+    for index, path in enumerate(images, start=1):
         face_embeddings = embed(app, path)
-        if not face_embeddings:
-            continue
-        best = max(float(np.dot(reference, embedding)) for embedding in face_embeddings)
-        if best >= args.threshold:
-            if args.flat or args.source.is_file():
-                destination = args.target / path.name
-            else:
-                destination = args.target / path.relative_to(args.source)
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, destination)
-            matches += 1
-            print(f"Treffer ({best:.3f}): {path} -> {destination}")
+        if face_embeddings:
+            best = max(float(np.dot(reference, embedding)) for embedding in face_embeddings)
+            if best >= args.threshold:
+                if args.flat or args.source.is_file():
+                    destination = args.target / path.name
+                else:
+                    destination = args.target / path.relative_to(args.source)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, destination)
+                matches += 1
+                print(f"\r{' ' * 60}\rMatch ({best:.3f}): {path} -> {destination}")
+        now = time.monotonic()
+        if now - last_update >= PROGRESS_INTERVAL_SECONDS or index == total:
+            interval = now - last_update
+            rate = (index - last_index) / interval if interval > 0 else 0.0
+            print(f"\rSearched {index}/{total} images ({rate:.1f} img/s)   ",
+                  end="", flush=True)
+            last_update = now
+            last_index = index
 
-    print(f"Fertig. {matches} von {len(images)} Bildern nach {args.target} kopiert.")
+    elapsed = time.monotonic() - started
+    average_rate = total / elapsed if elapsed > 0 else 0.0
+    print(f"\nDone. Copied {matches} of {total} images to {args.target} "
+          f"({average_rate:.1f} img/s average, {elapsed:.1f}s total).")
 
 
 if __name__ == "__main__":
